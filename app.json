@@ -1,0 +1,90 @@
+{
+  "expo": {
+    "name": "emotionApp",
+    "slug": "emotionApp",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/images/icon.png",
+    "userInterfaceStyle": "light",
+    "splash": {
+      "image": "./assets/images/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#ffffff"
+    },
+    "assetBundlePatterns": [
+      "**/*"
+    ],
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.sutd.geeta.emotionapp",
+      "infoPlist": {
+        "NSHealthShareUsageDescription": "This app requires access to your health data to analyze your heart rate and steps.",
+        "NSHealthUpdateUsageDescription": "This app writes data to HealthKit.",
+        "NSLocationWhenInUseUsageDescription": "This app uses your location to personalize song lyrics based on where you are.",
+        "NSBluetoothAlwaysUsageDescription": "This app uses Bluetooth to connect to your wearable device and read heart rate data.",
+        "NSBluetoothPeripheralUsageDescription": "This app uses Bluetooth to connect to your wearable device.",
+        "ITSAppUsesNonExemptEncryption": false,
+        "LSApplicationQueriesSchemes": [
+          "spotify"
+        ]
+      },
+      "entitlements": {
+        "com.apple.developer.healthkit": true
+      },
+      "appleTeamId": "9RMW82543P"
+    },
+    "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/images/adaptive-icon.png",
+        "backgroundColor": "#ffffff"
+      },
+      "permissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.MODIFY_AUDIO_SETTINGS",
+        "android.permission.health.READ_STEPS",
+        "android.permission.health.READ_HEART_RATE",
+        "android.permission.health.READ_HEART_RATE_VARIABILITY"
+      ],
+      "package": "com.geeta.emotionapp",
+      "shrinkResources": true,
+      "intentFilters": []
+    },
+    "web": {
+      "favicon": "./assets/images/favicon.png"
+    },
+    "plugins": [
+      "expo-router",
+      
+      [
+        "expo-build-properties",
+        {
+          "ios": {
+            "deploymentTarget": "17.0"
+          },
+          "android": {
+            "minSdkVersion": 26,
+            "enableProguardInReleaseBuilds": true,
+            "enableShrinkResourcesInReleaseBuilds": true,
+            "enableMinifyInReleaseBuilds": true
+          }
+        }
+      ],
+      [
+        "expo-audio",
+        {
+          "enableBackgroundPlayback": true
+        }
+      ],
+      "react-native-health-connect",
+      "expo-asset",
+      "expo-font",
+      "expo-web-browser"
+    ],
+    "extra": {
+      "router": {},
+      "eas": {
+        "projectId": "fa4007e9-8faf-4dca-b6d3-5ec925c8515b"
+      }
+    }
+  }
+}
