@@ -1,5 +1,6 @@
 import Biomarkers from "@/components/ui/biomarkers";
 import DebugOptionsModal from "@/components/ui/debug-options-modal";
+import EmotionJourney from "@/components/ui/emotion-journey";
 import { EmotionPicker } from "@/components/ui/emotion-picker";
 import LoadingPhrases from "@/components/ui/loading-phrases";
 import LyricAnimator from "@/components/ui/lyric-animator";
@@ -11,13 +12,18 @@ import {
 import {
   clearSessionId,
   clearTrackIds,
-  getRandomGenres,
   getSessionId,
   getTrackId,
   saveSessionId,
   saveTrackId,
 } from "@/services/LocalUserService";
-import { formatTime } from "@/util/commonUtils";
+import {
+  formatTime,
+  getTimeOfDay,
+  parseGenres,
+  shuffle,
+} from "@/util/commonUtils";
+import { impactHaptics, notificationHaptics } from "@/util/hapticUtils";
 import { FontAwesome5 } from "@expo/vector-icons";
 import Slider from "@react-native-community/slider";
 import {
@@ -42,14 +48,17 @@ import CommonButton from "../components/ui/common-button";
 import EmotionInput from "../components/ui/emotion-input";
 import HealthProviderSection from "../components/ui/health-provider";
 import {
-  ADD_ABOUT_TO_PROMPT,
-  ADD_PROFESSION_TO_PROMPT,
+  ADD_LOGIN_INPUTS_TO_PROMPT as addLoginIp,
+  AI_TRAJECTORY_LENGTH,
   AUTO_GENERATE_NEWS_IN_PROMPT,
   CONTINUOUS_PLAYBACK_MS,
   DEBUG_MODE,
   HealthProvider,
   HRV_APP_VERSION,
   LISTEN_BEFORE_GENERATE_MS,
+  LYRICS_PROMPT_VERSION,
+  LYRICS_TEST_MODE,
+  LyricsTestProgress,
   QuadrantKey,
   REPETITIVE_CHECK_IN_PROMPT,
   SHOW_LYRICS,
@@ -65,6 +74,7 @@ import {
   getBiometricAdjustedEmotion,
 } from "../services/EmotionPathService";
 import {
+  computeTempoRange,
   fetchAppleHealthData,
   fetchHealthConnectData,
   HealthData,
@@ -79,10 +89,17 @@ import {
 import {
   fetchUniqueNewsData,
   fetchWeatherData,
+  filterHeadlines,
   NewsData,
   WeatherData,
 } from "../services/WeatherNewsService";
 
+const C = {
+  surfaceHigh: "#1E1E2C",
+  accent: "#b36cff",
+  text: "#F0F0F8",
+  textDim: "#404060",
+} as const;
 const DEFAULT_DURATION = 150;
 
 export default function HomeScreen() {
@@ -137,6 +154,10 @@ export default function HomeScreen() {
   const [trackStoredInDB, setTrackStoredInDB] = useState<
     Record<number, boolean>
   >({});
+  const [lyricsTest, setLyricsTest] = useState<LyricsTestProgress | null>(null);
+  const [lyricsTestResults, setLyricsTestResults] = useState<
+    { song: number; mood: string; lyrics: string; musicStyle: string }[]
+  >([]);
 
   const listenIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const generateTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -144,6 +165,10 @@ export default function HomeScreen() {
   const scrollViewRef = useRef<ScrollView>(null);
   const lyricsRef = useRef<View>(null);
   const indicatorAnim = useRef(new Animated.Value(1)).current;
+
+  const playlistLyricsRef = useRef<string[]>([]);
+  const playlistStylesRef = useRef<string[]>([]);
+  const genreOrderRef = useRef<string[]>([]);
 
   const isFormComplete = useMemo(() => {
     const requiredFields = [input.currentMood, input.desiredMood];
@@ -156,6 +181,12 @@ export default function HomeScreen() {
   const playerStatus = useAudioPlayerStatus(player);
   const duration = player?.duration ?? 0;
   const currentTime = player?.currentTime ?? 0;
+  const generatingIndex = loading
+    ? 0
+    : nextSongLoading
+      ? currentSongIndex + 1
+      : null;
+  const lyricsTestRunning = !!lyricsTest?.running;
 
   const indicatorIcon = useMemo(() => {
     const { currentMood, desiredMood, activity } = input;
@@ -228,10 +259,29 @@ export default function HomeScreen() {
     return trajec;
   };
 
+  const leadGenreFor = (songIdx: number): string => {
+    const order = genreOrderRef.current;
+    if (!order.length) return user?.favoriteGenre || "";
+    return order[songIdx % order.length];
+  };
+
+  const trackExtras = (h: HealthData | null, leadGenre: string) => ({
+    promptVersion: LYRICS_PROMPT_VERSION,
+    hrSampleCount: h?.heartRateSampleCount ?? "N/A",
+    hrLatestSampleAt: h?.heartRateLatestAt ?? "N/A",
+    leadGenre: leadGenre || "N/A",
+  });
+
   const buildLyricsPrompt = async (
     mood: string,
     healthData: HealthData,
     favGenre: string,
+    ctx: {
+      songIdx: number;
+      trajectory: string[];
+      previousLyrics: string[];
+      previousStyles: string[];
+    },
     valence: number = 0,
     arousal: number = 0,
     strategy: string = "",
@@ -241,11 +291,32 @@ export default function HomeScreen() {
     const isHRV = HRV_APP_VERSION;
 
     const { weather, news } = (await fetchWeatherAndNews()) || {};
-    const addProfession = ADD_PROFESSION_TO_PROMPT && !!user?.profession;
-    const about = ADD_ABOUT_TO_PROMPT && user?.about?.trim();
-    const newsHeadlines = (news?.headline || [])
-      .map((h, i) => `  ${i + 1}. "${h}"`)
-      .join("\n");
+    const addName = addLoginIp.nickName && user?.nickName?.trim();
+    const addAge = addLoginIp.age && user?.age;
+    const addProfession = addLoginIp.profession && !!user?.profession;
+    const addAbout = addLoginIp.about && user?.about?.trim();
+    const addFvBand = addLoginIp.favoriteBand && !!user?.favoriteBand;
+    const addFvGenre = addLoginIp.favoriteGenre && !!user?.favoriteGenre;
+    const newsHeadlines =
+      filterHeadlines(news?.headline || [])
+        .map((h, i) => `  ${i + 1}. "${h}"`)
+        .join("\n") || "  (none available)";
+
+    const totalSongs = ctx.trajectory.length || AI_TRAJECTORY_LENGTH;
+    const fromEmotion = ctx.trajectory[0] || mood;
+    const toEmotion = ctx.trajectory[ctx.trajectory.length - 1] || mood;
+    const isFirstSong = ctx.songIdx === 0;
+    const isLastSong = ctx.songIdx >= totalSongs - 1;
+    const leadGenre = favGenre || user?.favoriteGenre || "";
+    const otherGenres = genreOrderRef.current
+      .filter((g) => g !== leadGenre)
+      .join(", ");
+    const previousSongs = ctx.previousLyrics
+      .map((l, i) => (l ? `--- Song ${i + 1} ---\n${l}` : ""))
+      .filter(Boolean)
+      .join("\n\n");
+    const previousStyles = ctx.previousStyles.filter(Boolean).join(" | ");
+    const timeOfDay = getTimeOfDay();
 
     const preventRepetition = REPETITIVE_CHECK_IN_PROMPT;
     const repetitionRules = `
@@ -259,6 +330,7 @@ export default function HomeScreen() {
       - Profession experiences or routines
       - Activity/movement state
       - Weather/environment
+      - Time of day
       - Location atmosphere
       - Mood
       - Music style influence
@@ -318,7 +390,7 @@ export default function HomeScreen() {
     `;
     const originalityRules = `
       6. ORIGINALITY and LYRIC VARIATION RULES:
-      - Avoid repeating phrases, metaphors, sentence patterns, and imagery from previous songs.
+      - Avoid repeating phrases, metaphors, sentence patterns, and imagery from the previous songs listed above.
       - Do not default to common AI lyric imagery.
       - Prefer specific and unexpected details over generic emotional descriptions.
       - Create a new setting, perspective, and emotional angle for each song.
@@ -345,15 +417,36 @@ export default function HomeScreen() {
     const prompt = `
       You are a creative songwriter. Generate original song lyrics personalized to the following inputs:
 
-      USER
-      ${user?.nickName && `- Name: ${user.nickName}`}
-      - Age: ${user?.age}
+      USER (background)
+      ${addName ? `- Name: ${user?.nickName}` : ""}
+      ${addAge ? `- Age: ${user?.age}` : ""}
       ${addProfession ? `- Profession: ${user.profession}` : ""}
-      ${about ? `- About: ${about}` : ""}
+      ${addAbout ? `- About: ${user.about?.trim()}` : ""}
+      The name may appear at most once in the whole playlist; if a previous song below already uses it, do not use it again.
+      Never state the age as a number. Let it inform perspective only.
+
+      SONG POSITION
+      - This is song ${ctx.songIdx + 1} of ${totalSongs} in one playlist.
+      - The playlist moves the listener gradually from "${fromEmotion}" to "${toEmotion}".
+      - This song's emotional step: ${mood}
+      - ${
+        isFirstSong
+          ? "This is the first song: meet the listener where they are now."
+          : isLastSong
+            ? "This is the final song: it should fully arrive at the target feeling."
+            : "It must feel one clear step further along that path than the previous song, in the lyrics and in the music style string."
+      }
 
       MUSIC STYLE
-      - Genre preference: ${favGenre}
-      - Stylistic influence (do NOT imitate or quote): ${user?.favoriteBand}
+      ${
+        addFvGenre
+          ? `
+      - Lead genre for this song: ${leadGenre}
+      ${otherGenres ? `- Listener's other favourite genres (used by other songs; light flavour at most): ${otherGenres}` : ""}  
+      `
+          : ""
+      }
+      ${addFvBand ? `- Stylistic influence (do NOT imitate or quote): ${user?.favoriteBand}` : ""}
       - Mood: ${mood}
       ${isHRV ? `- Emotional coordinates: Valence ${valence} (${valence > 0 ? "positive" : "negative"}), Arousal ${arousal} (${arousal > 0.5 ? "high energy" : "low energy"})` : ""}
 
@@ -375,16 +468,35 @@ export default function HomeScreen() {
 
       ENVIRONMENT
       - Location: ${weather?.city || "Unknown"}
-      - Weather: ${weather?.temperature ? `${weather.temperature}°C, ${weather.description}` : "Unknown"}
+      - Weather: ${weather?.temperature ? `${weather.temperature}°C, ${weather.description}` : "Unknown"} (a fact for context: if you use it, describe it in your own words and never quote this phrase)
       - Optional news inspiration (pick at most one if emotionally relevant, ignore the rest):
       ${newsHeadlines}
+
+      TIME OF DAY
+      - Part of the day: ${timeOfDay.label}
+      - Natural feel: ${timeOfDay.feel}
+      - Use this as quiet atmosphere, not as a topic. Never mention clock times or numbers.
+      - Prefer to imply it through light quality, pace, energy, routines and small sensory details.
+      - You may name the part of the day at most once in the song, or not at all.
+      - If a previous song above already leaned on time-of-day imagery, use a different angle.
+
+      PREVIOUS SONGS IN THIS PLAYLIST
+      ${
+        previousSongs
+          ? `Do not reuse their opening lines, settings, key images, rhymes or phrases. Choose a different personalization focus.
+
+      ${previousSongs}
+
+      Previous music style strings: ${previousStyles || "n/a"}`
+          : "None. This is the first song."
+      }
 
       ${preventRepetition ? `${repetitionRules}` : ""}
 
       TASK:
       Write cohesive song lyrics.
       1. Structure: Verse 1, Pre-Chorus, Chorus, Verse 2, Pre-Chorus, Outro.
-      2. Line count (STRICT): Verse = 4 lines, Pre-Chorus = 2 lines, Chorus = 4 lines, Outro = 3 lines. Total: 23 lines.
+      2. Line count (STRICT): Verse = 4 lines, Pre-Chorus = 2 lines, Chorus = 4 lines, Outro = 3 lines. Total: 19 lines.
       3. Line length: Each line must be 6–10 words. No long run-on lines.
       4. Tone: ${mood} and emotionally grounded.
       ${
@@ -414,7 +526,8 @@ export default function HomeScreen() {
       ${addProfession ? `10` : `9`}. Before writing the lyrics, internally consider how the song should feel in terms of emotion, genre, and tempo/beat (e.g., slow emotional, mid-tempo groovy, fast energetic), and reflect that naturally in rhythm, wording, and flow of the lyrics. Do NOT explicitly mention tempo or BPM in the lyrics.
 
       MUSIC STYLE STRING:
-      Based on the mood, heart rate, steps and activity, generate a short Suno-style music style descriptor (max 12 words). It should describe genre, tempo feel, and sonic texture.
+      Based on the mood, the lead genre, heart rate, steps, activity and time of day, generate a short Suno-style music style descriptor (max 12 words). It should describe genre, tempo feel, and sonic texture.
+      It must be built on the lead genre for this song.${previousStyles ? ` It must sound clearly different from the previous style strings above while moving toward "${toEmotion}".` : ""}
       Example: Dreamy indie pop, slow tempo, warm acoustic guitar, soft vocals
 
       OUTPUT FORMAT (STRICT):
@@ -443,6 +556,8 @@ export default function HomeScreen() {
     if (loading) {
       return;
     }
+
+    impactHaptics("medium");
     setLoading(true);
     await clearStates();
 
@@ -450,8 +565,6 @@ export default function HomeScreen() {
     console.log("Emotion Trajectory:", emotionTrajectory);
     setEmotionPath(emotionTrajectory);
 
-    const favGenre =
-      (await getRandomGenres(user?.favoriteGenre || "")) || user?.favoriteGenre;
     let prompt = "";
     let adjustedEmotion = {
       valence: 0,
@@ -460,6 +573,18 @@ export default function HomeScreen() {
       deviation: 0,
     };
     let hrvMetrics = {};
+
+    playlistLyricsRef.current = [];
+    playlistStylesRef.current = [];
+    genreOrderRef.current = shuffle(parseGenres(user?.favoriteGenre));
+    const currHealthData = await fetchLatestHealthData();
+    const favGenre = leadGenreFor(0);
+    const ctx = {
+      songIdx: 0,
+      trajectory: emotionTrajectory,
+      previousLyrics: [],
+      previousStyles: [],
+    };
 
     if (HRV_APP_VERSION) {
       const vaTrajectory = buildVAPath(input.currentMood, input.desiredMood);
@@ -488,8 +613,9 @@ export default function HomeScreen() {
       // Build the prompt with biometric context
       prompt = await buildLyricsPrompt(
         adjustedEmotion.emotion,
-        healthData,
+        currHealthData,
         favGenre,
+        ctx,
         adjustedEmotion.valence,
         adjustedEmotion.arousal,
         strategy,
@@ -505,6 +631,7 @@ export default function HomeScreen() {
         emotionTrajectory[0],
         healthData,
         favGenre,
+        ctx,
       );
     }
 
@@ -513,15 +640,24 @@ export default function HomeScreen() {
     // Generate song lyrics
     let currentLyrics = "";
     let suggestedMusicStyle = "";
+    let lyricsGenModel = "";
     try {
-      const { lyrics, musicStyle = "" } = (await generatelyrics(prompt)) || {};
+      const {
+        lyrics,
+        musicStyle = "",
+        lyricsGenModel: lgm = "",
+      } = (await generatelyrics(prompt)) || {};
       if (lyrics) {
         currentLyrics = lyrics;
         setLyricsQueue([lyrics]);
+
+        playlistLyricsRef.current[0] = lyrics;
+        playlistStylesRef.current[0] = musicStyle;
       } else {
         console.warn("Lyrics Generation Failed!");
       }
       suggestedMusicStyle = musicStyle;
+      lyricsGenModel = lgm;
     } catch (error: any) {
       console.error(
         "An error occurred while generating lyrics:",
@@ -536,6 +672,11 @@ export default function HomeScreen() {
 
     let generatedStreamUrl = null;
     try {
+      const tempoRange = computeTempoRange(
+        emotionTrajectory[0] || "relaxed",
+        currHealthData.heartRate || 0,
+      );
+
       const generatedSong = await generateSong(
         currentLyrics || "Uplifting song",
         suggestedMusicStyle || favGenre,
@@ -543,12 +684,16 @@ export default function HomeScreen() {
         0,
         favGenre,
         user.favoriteBand,
+        tempoRange,
       );
       if (generatedSong) {
         setSongQueue([generatedSong]);
         generatedStreamUrl = generatedSong?.audioUrl;
+
+        notificationHaptics("success");
       } else {
         console.warn("Song Generation Failed, Could not generate song audio.");
+        notificationHaptics("error");
       }
     } catch (error: any) {
       console.error(
@@ -575,10 +720,13 @@ export default function HomeScreen() {
         streamUrl: generatedStreamUrl || songQueue[0]?.audioUrl || "",
         lyrics: currentLyrics,
         lyricsPrompt: prompt,
-        heartRate: healthData?.heartRate || "N/A",
-        steps: healthData?.steps || "N/A",
+        lyricsGenModel: lyricsGenModel || "N/A",
+        heartRate: currHealthData?.heartRate || "N/A",
+        steps: currHealthData?.steps || "N/A",
         hrvMetrics,
         suggestedAiMusicStyle: suggestedMusicStyle || "",
+        songNumber: 1,
+        ...trackExtras(currHealthData, favGenre),
       });
       await saveTrackId(trackRes?.id!, trackRes?.songIdx || 0);
       setTrackStoredInDB({ 0: true });
@@ -604,6 +752,7 @@ export default function HomeScreen() {
   };
 
   const playSound = () => {
+    impactHaptics("soft");
     if (playerStatus.playing) {
       player.pause();
     } else {
@@ -651,7 +800,6 @@ export default function HomeScreen() {
     }
     setNextSongLoading(true);
 
-    // const latestHealthData = await fetchAppleHealthData(10);
     const latestHealthData = await fetchLatestHealthData();
     const currentMood = emotionPath?.[nextSongIdx] || input.currentMood;
 
@@ -663,8 +811,14 @@ export default function HomeScreen() {
       deviation: 0,
     };
     let hrvMetrics = {};
-    const favGenre =
-      (await getRandomGenres(user?.favoriteGenre || "")) || user?.favoriteGenre;
+
+    const favGenre = leadGenreFor(nextSongIdx);
+    const ctx = {
+      songIdx: nextSongIdx,
+      trajectory: emotionPath,
+      previousLyrics: playlistLyricsRef.current.slice(0, nextSongIdx),
+      previousStyles: playlistStylesRef.current.slice(0, nextSongIdx),
+    };
 
     if (HRV_APP_VERSION) {
       adjustedEmotion = getBiometricAdjustedEmotion(
@@ -695,6 +849,7 @@ export default function HomeScreen() {
         adjustedEmotion.emotion,
         latestHealthData,
         favGenre,
+        ctx,
         adjustedEmotion.valence,
         adjustedEmotion.arousal,
         strategy,
@@ -710,21 +865,35 @@ export default function HomeScreen() {
       console.log("HR for next song: ", latestHealthData.heartRate);
       console.log("Steps for next song: ", latestHealthData.steps);
 
-      prompt = await buildLyricsPrompt(currentMood, latestHealthData, favGenre);
+      prompt = await buildLyricsPrompt(
+        currentMood,
+        latestHealthData,
+        favGenre,
+        ctx,
+      );
     }
 
     // Generate song lyrics
     let currentLyrics = "";
     let suggestedMusicStyle = "";
+    let lyricsGenModel = "";
     try {
-      const { lyrics, musicStyle = "" } = (await generatelyrics(prompt)) || {};
+      const {
+        lyrics,
+        musicStyle = "",
+        lyricsGenModel: lgm = "",
+      } = (await generatelyrics(prompt)) || {};
       if (lyrics) {
         currentLyrics = lyrics;
         setLyricsQueue((prev) => [...prev, lyrics]);
+
+        playlistLyricsRef.current[nextSongIdx] = lyrics;
+        playlistStylesRef.current[nextSongIdx] = musicStyle;
       } else {
         console.warn("Lyrics Generation failed for next song!");
       }
       suggestedMusicStyle = musicStyle;
+      lyricsGenModel = lgm;
     } catch (error: any) {
       console.error(
         "An error occurred while generating lyrics for next song:",
@@ -737,6 +906,11 @@ export default function HomeScreen() {
       `Generating next song with lyrics: "${(currentLyrics || "").substring(0, 150)}..."`,
     );
     let generatedStreamUrl = null;
+    const tempoRange = computeTempoRange(
+      currentMood || "relaxed",
+      latestHealthData.heartRate || 0,
+    );
+
     try {
       const generatedSong = await generateSong(
         currentLyrics || "Uplifting song",
@@ -745,6 +919,7 @@ export default function HomeScreen() {
         nextSongIdx,
         favGenre,
         user?.favoriteBand,
+        tempoRange,
       );
       if (generatedSong) {
         setSongQueue((prev) => [...prev, generatedSong]);
@@ -772,10 +947,13 @@ export default function HomeScreen() {
             generatedStreamUrl || songQueue[nextSongIdx]?.audioUrl || "",
           lyrics: currentLyrics,
           lyricsPrompt: prompt,
+          lyricsGenModel: lyricsGenModel || "N/A",
           heartRate: latestHealthData?.heartRate || "N/A",
           steps: latestHealthData?.steps || "N/A",
           hrvMetrics,
           suggestedAiMusicStyle: suggestedMusicStyle || "",
+          songNumber: nextSongIdx + 1,
+          ...trackExtras(latestHealthData, favGenre),
         },
       );
 
@@ -829,6 +1007,8 @@ export default function HomeScreen() {
   };
 
   const handleRate = async (rating: "up" | "down") => {
+    impactHaptics("soft");
+
     const idx = currentSongIndex;
     setSongRatings((prev) => ({ ...prev, [idx]: rating }));
     setRatingUnlocked(false);
@@ -842,21 +1022,91 @@ export default function HomeScreen() {
     } as never);
   };
 
-  const AnimatedIcon = (
-    <Animated.View
-      style={{
-        opacity: indicatorAnim,
-        marginBottom: 5,
-        transform: [
-          {
-            scale: indicatorAnim,
-          },
-        ],
-      }}
-    >
-      <FontAwesome5 name="hand-point-right" size={22} color={"#fff"} />
-    </Animated.View>
-  );
+  const handleLyricsOnlyTest = async () => {
+    const { activity, currentMood, desiredMood } = input;
+    if (lyricsTestRunning || !currentMood || !desiredMood) return;
+
+    setLyricsTestResults([]);
+    setLyricsTest({
+      running: true,
+      song: 0,
+      totalSongs: 0,
+    });
+
+    try {
+      const traj = generateTrajectory();
+      const sessionId = await createMusicSession(user?.email!, {
+        emotionPath: traj,
+        userDetails: { activity, currentMood, desiredMood },
+        sessionType: "lyrics_only",
+      });
+
+      genreOrderRef.current = shuffle(parseGenres(user?.favoriteGenre));
+      const prevLyrics: string[] = [];
+      const prevStyles: string[] = [];
+
+      for (let s = 0; s < traj.length; s++) {
+        setLyricsTest({ running: true, song: s + 1, totalSongs: traj.length });
+
+        const mood = traj[s];
+        const leadGenre = leadGenreFor(s);
+        const hd = await fetchLatestHealthData().catch(
+          () => ({}) as HealthData,
+        );
+
+        const prompt = await buildLyricsPrompt(mood, hd, leadGenre, {
+          songIdx: s,
+          trajectory: traj,
+          previousLyrics: prevLyrics.slice(0, s),
+          previousStyles: prevStyles.slice(0, s),
+        });
+
+        const {
+          lyrics,
+          musicStyle = "",
+          lyricsGenModel = "",
+        } = (await generatelyrics(prompt)) || {};
+        if (!lyrics)
+          throw new Error(
+            `Empty lyrics for song ${s + 1} while Lyrics Only TEST`,
+          );
+
+        prevLyrics[s] = lyrics;
+        prevStyles[s] = musicStyle;
+        setLyricsTestResults((prev) => [
+          ...prev,
+          { song: s + 1, mood, lyrics, musicStyle },
+        ]);
+
+        await addTrackToSession(user?.email!, sessionId, s, {
+          mood,
+          lyrics,
+          lyricsPrompt: prompt,
+          lyricsGenModel: lyricsGenModel || "N/A",
+          suggestedAiMusicStyle: musicStyle,
+          heartRate: hd?.heartRate || "N/A",
+          steps: hd?.steps || "N/A",
+          songNumber: s + 1,
+          ...trackExtras(hd, leadGenre),
+        });
+      }
+
+      setLyricsTest({
+        running: false,
+        done: true,
+        song: traj.length,
+        totalSongs: traj.length,
+      });
+    } catch (err: any) {
+      console.error("Lyrics-only test failed: ", err?.message);
+      setLyricsTest((prev) => ({
+        running: false,
+        song: prev?.song ?? 0,
+        totalSongs: prev?.totalSongs ?? AI_TRAJECTORY_LENGTH,
+        error: err?.message || "Failed",
+      }));
+    }
+  };
 
   // Fetch news and weather info
   useEffect(() => {
@@ -1177,7 +1427,11 @@ export default function HomeScreen() {
             quad={input.currentQuad}
             onChange={(payload) => handleChangeEmotion(payload, "curr")}
             allowCustomEmotion
-            indicatorIcon={indicatorIcon === "current" ? AnimatedIcon : null}
+            indicatorIcon={
+              indicatorIcon === "current" ? (
+                <AnimatedIcon anim={indicatorAnim} />
+              ) : null
+            }
           />
 
           <EmotionPicker
@@ -1189,7 +1443,11 @@ export default function HomeScreen() {
             quad={input.desiredQuad}
             onChange={(payload) => handleChangeEmotion(payload, "desired")}
             allowedQuadrants={["sunny", "breezy"]}
-            indicatorIcon={indicatorIcon === "desired" ? AnimatedIcon : null}
+            indicatorIcon={
+              indicatorIcon === "desired" ? (
+                <AnimatedIcon anim={indicatorAnim} />
+              ) : null
+            }
           />
         </View>
 
@@ -1200,7 +1458,11 @@ export default function HomeScreen() {
           icon={<FontAwesome5 name="running" size={16} color="#fff" />}
           value={input.activity}
           onChange={(t) => handleInputChange("activity", t)}
-          indicatorIcon={indicatorIcon === "activity" ? AnimatedIcon : null}
+          indicatorIcon={
+            indicatorIcon === "activity" ? (
+              <AnimatedIcon anim={indicatorAnim} />
+            ) : null
+          }
         />
 
         {/* Health Provider */}
@@ -1227,7 +1489,12 @@ export default function HomeScreen() {
             style={styles.generateButton}
           >
             <Text style={{ color: "#fff", fontWeight: "bold", fontSize: 16 }}>
-              {loading ? "Creating Magic..." : "Generate Lyrics & Song"}
+              {loading
+                ? "Creating Magic..."
+                : emotionPath.length > 0 &&
+                    songQueue.length >= emotionPath.length
+                  ? "Start a new session"
+                  : "Generate Lyrics & Song"}
             </Text>
           </Pressable>
         )}
@@ -1240,6 +1507,16 @@ export default function HomeScreen() {
               "Crafting lyrics just for this moment...",
               "Almost ready — your song is taking shape...",
             ]}
+          />
+        )}
+
+        {emotionPath.length > 0 && (
+          <EmotionJourney
+            path={emotionPath}
+            activeIndex={currentSongIndex}
+            generatingIndex={generatingIndex}
+            readyCount={songQueue.length}
+            onSelect={setCurrentSongIndex}
           />
         )}
 
@@ -1256,6 +1533,7 @@ export default function HomeScreen() {
                   alignedWords={currentSong?.alignedWords || []}
                   autoScroll={true}
                   highlightWords={true}
+                  onWordPress={handleSlidingComplete}
                 />
               </View>
             )}
@@ -1402,6 +1680,55 @@ export default function HomeScreen() {
         {/* Debug options modal */}
         <DebugOptionsModal isHomeScreen={true} />
 
+        {LYRICS_TEST_MODE && (
+          <View style={[styles.section, { marginTop: 20, marginBottom: 40 }]}>
+            {lyricsTestRunning ? (
+              <>
+                <ActivityIndicator color="#fff" size="large" />
+                <Text style={[styles.sectionTitle, { marginTop: 15 }]}>
+                  {`Generating lyrics for song ${lyricsTest!.song} of ${lyricsTest!.totalSongs}...`}
+                </Text>
+              </>
+            ) : (
+              <>
+                <Pressable
+                  onPress={handleLyricsOnlyTest}
+                  disabled={!isFormComplete || !healthData}
+                  style={[
+                    styles.startBtn,
+                    (!isFormComplete || !healthData) && { opacity: 0.3 },
+                  ]}
+                >
+                  <Text style={styles.startBtnText}>
+                    Generate lyrics only (test)
+                  </Text>
+                </Pressable>
+
+                {lyricsTest?.done && (
+                  <Text style={styles.startHint}>
+                    Done. All lyrics saved to DB.
+                  </Text>
+                )}
+                {!!lyricsTest?.error && (
+                  <Text style={styles.startHint}>{lyricsTest.error}</Text>
+                )}
+              </>
+            )}
+
+            {lyricsTestResults.map((r) => (
+              <View key={r.song} style={{ marginTop: 16 }}>
+                <Text
+                  style={[styles.sectionTitle]}
+                >{`Song ${r.song} · ${r.mood}`}</Text>
+                <Text style={{ color: C.textDim, fontSize: 12 }}>
+                  {r.musicStyle}
+                </Text>
+                <Text style={{ color: C.text, marginTop: 6 }}>{r.lyrics}</Text>
+              </View>
+            ))}
+          </View>
+        )}
+
         <View style={{ marginTop: 20, opacity: 0.5 }}>
           <Text style={{ color: "#ece5e5", fontSize: 12 }}>
             Is playing: {playerStatus?.playing ? "Yes" : "No"}
@@ -1508,4 +1835,38 @@ const styles = StyleSheet.create({
     fontSize: 12,
     textAlign: "center",
   },
+
+  section: { paddingHorizontal: 24, marginTop: 32 },
+  sectionTitle: { color: C.text, fontSize: 16, fontWeight: "700", flex: 1 },
+  startBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 12,
+    borderWidth: 1.5,
+    borderColor: C.accent,
+    backgroundColor: C.surfaceHigh,
+    borderRadius: 18,
+    paddingVertical: 19,
+  },
+  startBtnText: { color: C.text, fontSize: 17, fontWeight: "800" },
+  startHint: {
+    color: C.textDim,
+    fontSize: 12,
+    textAlign: "center",
+    marginTop: 10,
+    lineHeight: 18,
+  },
 });
+
+const AnimatedIcon = ({ anim }: { anim: Animated.Value }) => (
+  <Animated.View
+    style={{
+      opacity: anim,
+      marginBottom: 5,
+      transform: [{ scale: anim }],
+    }}
+  >
+    <FontAwesome5 name="hand-point-right" size={22} color="#fff" />
+  </Animated.View>
+);

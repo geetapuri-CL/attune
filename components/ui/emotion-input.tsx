@@ -1,5 +1,5 @@
 import { FontAwesome5 } from "@expo/vector-icons";
-import { StyleSheet, Text, TextInput, View } from "react-native";
+import { StyleSheet, Text, TextInput, TextInputProps, View } from "react-native";
 
 export default function EmotionInput({
   label,
@@ -8,9 +8,11 @@ export default function EmotionInput({
   value,
   hint,
   error,
+  required,
   numberOfLines = 1,
   indicatorIcon = null,
   onChange,
+  ...textInputProps
 }: {
   label: string;
   placeholder: string;
@@ -18,20 +20,34 @@ export default function EmotionInput({
   value: string;
   hint?: string;
   error?: string;
+  required?: boolean;
   numberOfLines?: number;
   indicatorIcon?: React.ReactNode | null;
   onChange: (t: string) => void;
-}) {
+  } & Omit<
+    TextInputProps,
+    "value" | "onChange" | "onChangeText" | "placeholder" | "numberOfLines"
+  >) {
   return (
     <View style={{ marginBottom: 16 }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
         {indicatorIcon}
         <Text style={styles.emotionLabel}>{label}</Text>
+
+        {required && (
+          <FontAwesome5
+            name="asterisk"
+            size={6}
+            color="#ff6b6b"
+            style={{ marginLeft: -5, marginBottom: 12 }}
+          />
+        )}
       </View>
 
       <View style={[styles.emotionInput, error && styles.inputError]}>
         {icon}
         <TextInput
+          {...textInputProps}
           placeholder={placeholder}
           placeholderTextColor="#fff"
           style={styles.emotionTextInput}
@@ -39,6 +55,7 @@ export default function EmotionInput({
           onChangeText={onChange}
           multiline={numberOfLines > 1}
           numberOfLines={numberOfLines}
+          
         />
       </View>
 

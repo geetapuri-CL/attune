@@ -93,7 +93,7 @@ const getMinutesAgoISO = (minutes: number) => {
  * Estimates emotional arousal from heart rate and activity level.
  *
  * Key insight: activity context disambiguates HR.
- *   - High HR + low steps  = emotional arousal (stress, excitement, anxiety)
+ *   - High HR + low steps  = emotional arousal (stress, excitement, anxiety)AROUSAL_DEFAULT_RESTING_HR
  *   - High HR + high steps = physical activity (not emotional)
  *   - Low HR  + low steps  = calm / resting state
  *

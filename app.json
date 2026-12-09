@@ -1,7 +1,7 @@
 {
   "expo": {
-    "name": "emotionApp",
-    "slug": "emotionApp",
+    "name": "attune",
+    "slug": "attune",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
@@ -16,7 +16,7 @@
     ],
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.sutd.geeta.emotionapp",
+      "bundleIdentifier": "com.sutd.geeta.attune",
       "infoPlist": {
         "NSHealthShareUsageDescription": "This app requires access to your health data to analyze your heart rate and steps.",
         "NSHealthUpdateUsageDescription": "This app writes data to HealthKit.",
@@ -45,7 +45,7 @@
         "android.permission.health.READ_HEART_RATE",
         "android.permission.health.READ_HEART_RATE_VARIABILITY"
       ],
-      "package": "com.geeta.emotionapp",
+      "package": "com.geeta.attune",
       "shrinkResources": true,
       "intentFilters": []
     },
@@ -54,7 +54,6 @@
     },
     "plugins": [
       "expo-router",
-      
       [
         "expo-build-properties",
         {
@@ -83,8 +82,9 @@
     "extra": {
       "router": {},
       "eas": {
-        "projectId": "fa4007e9-8faf-4dca-b6d3-5ec925c8515b"
+        "projectId": "6f20177c-fac0-43d1-8bdd-fb0d8e25ee35"
       }
-    }
+    },
+    "owner": "geetapuri"
   }
 }

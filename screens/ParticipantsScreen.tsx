@@ -7,8 +7,7 @@ import LoadingPhrases from "@/components/ui/loading-phrases";
 import LyricAnimator from "@/components/ui/lyric-animator";
 import MoodCard from "@/components/ui/mood-card";
 import {
-  ADD_ABOUT_TO_PROMPT,
-  ADD_PROFESSION_TO_PROMPT,
+  ADD_LOGIN_INPUTS_TO_PROMPT as addLoginIp,
   AI_TRAJECTORY_LENGTH,
   APP_VERSION,
   AUTO_GENERATE_NEWS_IN_PROMPT,
@@ -515,12 +514,16 @@ export default function ParticipantsScreen() {
     const isStepsValid = !!healthData.steps;
 
     const { weather, news } = (await fetchWeatherAndNews()) || {};
-    const addProfession = ADD_PROFESSION_TO_PROMPT && !!user?.profession;
+    const addName = addLoginIp.nickName && user?.nickName?.trim();
+    const addAge = addLoginIp.age && user?.age;
+    const addProfession = addLoginIp.profession && !!user?.profession;
+    const addAbout = addLoginIp.about && user?.about?.trim();
+    const addFvBand = addLoginIp.favoriteBand && !!user?.favoriteBand;
+    const addFvGenre = addLoginIp.favoriteGenre && !!user?.favoriteGenre;
     const activityContext =
       activitySeq?.[ctx.playlistIdx] === "Walking Outside"
         ? "Walking"
         : "Sitting";
-    const about = ADD_ABOUT_TO_PROMPT && user?.about?.trim();
     const newsHeadlines =
       filterHeadlines(news?.headline || [])
         .map((h, i) => `  ${i + 1}. "${h}"`)
@@ -631,10 +634,10 @@ export default function ParticipantsScreen() {
       You are a creative songwriter. Generate original song lyrics personalized to the following inputs:
 
       USER (background)
-      - Name: ${user?.nickName || "Spark"}
-      - Age: ${user?.age}
+      ${addName ? `- Name: ${user?.nickName}` : ""}
+      ${addAge ? `- Age: ${user?.age}` : ""}
       ${addProfession ? `- Profession: ${user.profession}` : ""}
-      ${about ? `- About: ${about}` : ""}
+      ${addAbout ? `- About: ${user?.about?.trim()}` : ""}
       The name may appear at most once in the whole playlist; if a previous song below already uses it, do not use it again.
       Never state the age as a number. Let it inform perspective only.
 
@@ -651,9 +654,15 @@ export default function ParticipantsScreen() {
       }
 
       MUSIC STYLE
+      ${
+        addFvGenre
+          ? `
       - Lead genre for this song: ${leadGenre}
       ${otherGenres ? `- Listener's other favourite genres (used by other songs; light flavour at most): ${otherGenres}` : ""}
-      - Stylistic influence (do NOT imitate or quote): ${user?.favoriteBand}
+      `
+          : ""
+      }
+      ${addFvBand ? `- Stylistic influence (do NOT imitate or quote): ${user?.favoriteBand}` : ""}
       - mood: ${mood}
 
       PHYSICAL CONTEXT

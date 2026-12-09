@@ -3,6 +3,7 @@ import {
   APP_VERSION,
   ARTISTS_BY_GENRE,
   GENRES,
+  REQUIRED_LOGIN_INPUTS as reqInputs,
   UserProfile,
 } from "@/constants/appConstants";
 import { RootStackParamList } from "@/navigation/RootNavigator";
@@ -71,7 +72,7 @@ export default function LoginScreen() {
     >
   > = {
     age: {
-      required: true,
+      required: reqInputs.age,
       validate: (v) => {
         if (v.trim().length < 1) {
           return "Please enter the age.";
@@ -82,7 +83,7 @@ export default function LoginScreen() {
       },
     },
     email: {
-      required: true,
+      required: reqInputs.email,
       validate: (v) => {
         if (v.trim().length < 1) {
           // return "Please enter your email.";
@@ -95,7 +96,7 @@ export default function LoginScreen() {
       },
     },
     profession: {
-      required: true,
+      required: reqInputs.profession,
       validate: (v) => {
         if (v.trim().length < 1) {
           return "Please select your profession.";
@@ -104,10 +105,16 @@ export default function LoginScreen() {
       },
     },
     nickName: {
-      required: false,
+      required: reqInputs.nickName,
+      validate: (v) => {
+        if (v.trim().length < 1) {
+          return "Please enter your Nick name.";
+        }
+        return undefined;
+      },
     },
     about: {
-      required: true,
+      required: reqInputs.about,
       validate: (v) => {
         if (v.trim().length < 1) {
           return "Please tell us something about yourself.";
@@ -116,12 +123,12 @@ export default function LoginScreen() {
       },
     },
     favoriteGenre: {
-      required: true,
+      required: reqInputs.favoriteGenre,
       validate: (v) =>
         v.trim() === "" ? "Please select at least one genre." : undefined,
     },
     favoriteBand: {
-      required: true,
+      required: reqInputs.favoriteBand,
       validate: (v) =>
         v.trim() === "" ? "Please select at least one artist." : undefined,
     },
@@ -132,7 +139,7 @@ export default function LoginScreen() {
     value: string,
   ): string | undefined => {
     const rule = FIELD_VALIDATORS[key];
-    if (!rule) return undefined;
+    if (!rule || !rule.required) return undefined;
     return rule.validate?.(value);
   };
 
@@ -271,12 +278,15 @@ export default function LoginScreen() {
       <Text style={styles.header}>Emotion to Song Generator 🎧</Text>
 
       <EmotionInput
-        label="Nickname (optional)"
+        label="Nickname"
         placeholder="e.g. Gee, Star, Luna..."
         icon={<FontAwesome5 name="smile-beam" size={16} color="#fff" />}
         value={form?.nickName || ""}
         onChange={(t) => handleChange("nickName", t)}
+        autoCorrect={false}
+        error={touched.nickName ? errors.nickName : undefined}
         // hint="Enter a name or nickname — this is how your lyrics will address you."
+        required={reqInputs.nickName}
       />
 
       <EmotionDropdown
@@ -287,6 +297,7 @@ export default function LoginScreen() {
         moods={["Student", "Professional", "Other"]}
         onChange={(t) => handleChange("profession", t)}
         error={touched.profession ? errors.profession : undefined}
+        required={reqInputs.profession}
         disableSearch={true}
       />
 
@@ -297,14 +308,16 @@ export default function LoginScreen() {
         value={form.age}
         onChange={(t) => handleChange("age", t)}
         error={touched.age ? errors.age : undefined}
+        required={reqInputs.age}
       />
       <EmotionInput
-        label="Participant ID / Email"
-        placeholder="e.g. P1, P101 / alex@gmail.com"
+        label="Email"
+        placeholder="e.g. alex@gmail.com"
         icon={<FontAwesome5 name="id-badge" size={16} color="#fff" />}
         value={form.email}
         onChange={(t) => handleChange("email", t)}
         error={touched.email ? errors.email : undefined}
+        required={reqInputs.email}
       />
 
       <EmotionInput
@@ -316,6 +329,7 @@ export default function LoginScreen() {
         error={touched.about ? errors.about : undefined}
         hint="A line about yourself helps personalize your lyrics."
         numberOfLines={5}
+        required={reqInputs.about}
       />
 
       <EmotionDropdown
@@ -327,6 +341,7 @@ export default function LoginScreen() {
         onChange={handleGenreChange}
         multiple={true}
         error={touched.favoriteGenre ? errors.favoriteGenre : undefined}
+        required={reqInputs.favoriteGenre}
       />
       <EmotionDropdown
         label="Favorite artist / band (You may select multiple)"
@@ -341,6 +356,7 @@ export default function LoginScreen() {
         onChange={(t) => handleChange("favoriteBand", t)}
         multiple={true}
         error={touched.favoriteBand ? errors.favoriteBand : undefined}
+        required={reqInputs.favoriteBand}
       />
 
       <Pressable

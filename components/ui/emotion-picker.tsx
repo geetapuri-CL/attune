@@ -5,6 +5,7 @@ import {
   EmotionPoint,
   QuadrantKey,
 } from "@/constants/appConstants";
+import { impactHaptics, selectionHaptic } from "@/util/hapticUtils";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Animated,
@@ -89,11 +90,13 @@ function EmotionPickerModal({
     onClose();
   };
   const handleQuadrantPress = (key: QuadrantKey) => {
+    impactHaptics("soft");
     setActiveQuadrant(key);
     setStage("emotions");
   };
   const handleEmotionPress = (emotion: string) => {
     if (!activeQuadrant) return;
+    selectionHaptic();
     onSelect(emotion, activeQuadrant);
     reset();
     onClose();
@@ -143,12 +146,7 @@ function EmotionPickerModal({
             </TouchableOpacity>
           )}
 
-          <Text
-            style={[
-              styles.sheetTitle,
-              // stage === "emotions" && { marginRight: 35 },
-            ]}
-          >
+          <Text style={[styles.sheetTitle]}>
             {stage === "quadrant" ? title : QUADRANTS[activeQuadrant!].label}
           </Text>
 
@@ -322,7 +320,10 @@ export function EmotionPicker({
 
       <Animated.View style={{ transform: [{ scale: pressScale }] }}>
         <Pressable
-          onPress={() => setModalVisible(true)}
+          onPress={() => {
+            impactHaptics("soft");
+            setModalVisible(true);
+          }}
           onPressIn={() => animatePress(0.96)}
           onPressOut={() => animatePress(1)}
           accessibilityRole="button"

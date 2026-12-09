@@ -1,15 +1,15 @@
-import React, { useState, useMemo } from "react";
-import {
-  View,
-  Text,
-  Pressable,
-  Modal,
-  TextInput,
-  FlatList,
-  StyleSheet,
-  ScrollView,
-} from "react-native";
 import { FontAwesome5 } from "@expo/vector-icons";
+import React, { useMemo, useState } from "react";
+import {
+  FlatList,
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
 
 export default function EmotionDropdown({
   label,
@@ -19,6 +19,7 @@ export default function EmotionDropdown({
   icon,
   onChange,
   multiple = false,
+  required = false,
   disableSearch = false,
   error,
 }: {
@@ -29,6 +30,7 @@ export default function EmotionDropdown({
   icon: React.ReactNode;
   onChange: (value: string) => void;
   multiple?: boolean;
+  required?: boolean;
   disableSearch?: boolean;
   error?: string;
 }) {
@@ -84,7 +86,18 @@ export default function EmotionDropdown({
   return (
     <View style={{ marginBottom: 16 }}>
       <Pressable onPress={() => setOpen(true)}>
-        {!!label && <Text style={styles.label}>{label}</Text>}
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
+          {!!label && <Text style={styles.label}>{label}</Text>}
+
+          {required && (
+            <FontAwesome5
+              name="asterisk"
+              size={6}
+              color="#ff6b6b"
+              style={{ marginBottom: 10 }}
+            />
+          )}
+        </View>
 
         <View
           pointerEvents="none"

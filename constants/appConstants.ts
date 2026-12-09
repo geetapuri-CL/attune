@@ -55,7 +55,7 @@ export interface PromptContext {
   previousStyles: string[]; // music style strings of earlier songs
 }
 
-export const APP_VERSION = 41;
+export const APP_VERSION = 42;
 export const DEBUG_MODE = false;
 export const LISTEN_BEFORE_GENERATE_MS = 2000;
 export const CONTINUOUS_PLAYBACK_MS = 5000;
@@ -327,7 +327,7 @@ export const ARTISTS_BY_GENRE: Record<string, string[]> = {
     "Nicki Minaj",
     "21 Savage",
     "Lil Baby",
-    "Tyler, the Creator",
+    "Tyler the Creator",
     "A$AP Rocky",
     "Mac Miller",
   ],
@@ -532,11 +532,111 @@ export const SHOW_LYRICS = true;
 export const SHOW_WEATHER_INFO = false;
 export const SHOW_NEWS = false;
 
-export const EMOTION_TEMPO_MAP = {
+export const EMOTION_TEMPO_MAP: Record<string, [number, number]> = {
   relaxed: [60, 75],
   comforting: [70, 90],
   hopeful: [85, 110],
   joyful: [105, 135],
+
+  // ── Q1: High Valence, High Arousal ─────────────────────────────────────────
+  liked: [80, 100],
+  happy: [110, 130],
+  encouraged: [110, 130],
+  "in love": [75, 95],
+  fantastic: [110, 135],
+  fun: [120, 140],
+  successful: [100, 125],
+  delighted: [115, 135],
+  free: [95, 115],
+  excited: [125, 150],
+  pleasurable: [95, 115],
+  pleased: [80, 100],
+  positive: [95, 115],
+  adorable: [80, 100],
+  passionate: [105, 130],
+  romantic: [70, 95],
+  funny: [100, 120],
+  playful: [105, 130],
+  celebratory: [110, 135],
+  enthusiastic: [120, 145],
+  inspired: [100, 125],
+  amused: [100, 120],
+  heroic: [105, 130],
+  glorious: [90, 115],
+  energetic: [125, 150],
+  strong: [100, 125],
+  epic: [90, 120],
+  motivational: [110, 135],
+  festive: [110, 135],
+  amazed: [105, 130],
+  elegant: [75, 95],
+  euphoric: [120, 145],
+  liberated: [100, 125],
+  animated: [105, 130],
+  moved: [85, 110],
+  uplifting: [90, 110],
+  spontaneous: [100, 125],
+  interested: [85, 105],
+  powerful: [105, 130],
+  emotional: [80, 105],
+  astonished: [105, 130],
+  intense: [120, 145],
+  hot: [105, 125],
+
+  // ── Q2: Low Valence, High Arousal ──────────────────────────────────────────
+  jumpy: [120, 145],
+  tense: [95, 120],
+  moody: [90, 115],
+  distressed: [120, 145],
+  severe: [100, 125],
+  aggressive: [130, 160],
+  alarmed: [135, 160],
+  tragic: [90, 120],
+  annoyed: [110, 135],
+  angry: [125, 150],
+  frustrated: [105, 130],
+  miserable: [70, 95],
+  furious: [135, 165],
+  afraid: [100, 130],
+
+  // ── Q3: Low Valence, Low Arousal ───────────────────────────────────────────
+  sorry: [60, 80],
+  droopy: [55, 70],
+  tired: [55, 70],
+  bored: [60, 75],
+  gloomy: [55, 75],
+  sad: [55, 75],
+  melancholic: [55, 72],
+  depressed: [50, 70],
+
+  // ── Q4: High Valence, Low Arousal ──────────────────────────────────────────
+  good: [75, 95],
+  friendly: [80, 100],
+  peaceful: [58, 75],
+  satisfied: [75, 95],
+  tranquil: [50, 65],
+  pleasant: [65, 85],
+  easy: [65, 85],
+  dreamy: [60, 80],
+  graceful: [70, 90],
+  gentle: [60, 78],
+  cool: [80, 100],
+  calm: [50, 65],
+  "light hearted": [85, 105],
+  spiritual: [60, 80],
+  serene: [55, 72],
+  soft: [55, 72],
+  content: [65, 85],
+  tender: [60, 80],
+  religious: [60, 80],
+  sentimental: [60, 80],
+  reflective: [58, 76],
+  longing: [65, 85],
+  nostalgic: [70, 90],
+  solemn: [55, 72],
+  "at ease": [65, 85],
+  deep: [65, 85],
+  sleepy: [50, 65],
 };
 
 export const EMOTION_GRID: string[][] = [
@@ -1021,8 +1121,8 @@ export const PRE_GENERATED_PLAYLIST = {
 
 export const AI_TRAJECTORY_LENGTH = 4;
 
-export const ADD_PROFESSION_TO_PROMPT = true;
-export const ADD_ABOUT_TO_PROMPT = true;
+// export const ADD_PROFESSION_TO_PROMPT = true;
+// export const ADD_ABOUT_TO_PROMPT = true;
 export const REPETITIVE_CHECK_IN_PROMPT = true;
 export const AUTO_GENERATE_NEWS_IN_PROMPT = true;
 
@@ -14045,6 +14145,25 @@ export const MAX_NEWS_HEADLINES = 3;
 export const CLAUDE_LYRICS_MODEL: string = "claude-opus-4-6";
 // export const CLAUDE_LYRICS_MODEL: string = "claude-opus-5-5"
 
-export const SHOW_UPLOAD_HEALTH_BTN = false;
+export const SHOW_UPLOAD_HEALTH_BTN = true;
 
-export const LYRICS_TEST_MODE = false;
+export const LYRICS_TEST_MODE = true;
+
+export const REQUIRED_LOGIN_INPUTS = {
+  nickName: true,
+  age: true,
+  email: true,
+  favoriteGenre: true,
+  favoriteBand: true,
+  profession: true,
+  about: true,
+};
+export const ADD_LOGIN_INPUTS_TO_PROMPT = {
+  nickName: true,
+  age: true,
+  email: false,
+  favoriteGenre: true,
+  favoriteBand: true,
+  profession: true,
+  about: true,
+};
